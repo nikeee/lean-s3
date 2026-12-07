@@ -13,4 +13,4 @@ You need Docker, npm and Node.js.
 - Format: `npm run format`
 - Lint: `npm run lint`
 
-This project uses [lefthook](https://github.com/evilmartians/lefthook), thus format should be executed on pre-commit.
+This project uses [Vite+ commit hooks](https://viteplus.dev/guide/commit-hooks), thus format should be executed on pre-commit.

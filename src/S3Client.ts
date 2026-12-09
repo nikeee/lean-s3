@@ -1415,6 +1415,9 @@ export default class S3Client {
 				method,
 				signal,
 				dispatcher: this.#dispatcher,
+				// undici closes the connection after every HEAD request by default, to guard against servers that send a
+				// body with it. That costs a new TCP + TLS handshake for every `exists()`/`stat()`, so we opt out.
+				reset: method === "HEAD" ? false : undefined,
 				headers: {
 					...headersToBeSigned,
 					authorization: getAuthorizationHeader(

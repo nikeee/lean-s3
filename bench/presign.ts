@@ -1,4 +1,4 @@
-import * as mitata from "mitata";
+import { bench, suite } from "node:bench";
 
 import { S3Client as AWSS3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -7,8 +7,12 @@ import { Client as MinioClient } from "minio";
 import { S3mini as S3miniClient } from "s3mini";
 
 import { S3Client as LeanS3Client } from "../dist/index.mjs";
+import { keep, runBenchmarks } from "./harness.ts";
 
-mitata.summary(async () => {
+/** Presign operations per sample */
+const ops = 1000;
+
+suite("presign", () => {
 	//#region aws sdk
 	{
 		const awsS3 = new AWSS3Client({
@@ -32,11 +36,13 @@ mitata.summary(async () => {
 			);
 		}
 
-		mitata
-			.bench("@aws-sdk/s3-request-presigner", async () => {
-				await generatePresignedUrl("test-bucket", "path.json", 3600);
-			})
-			.gc("once");
+		bench("@aws-sdk/s3-request-presigner", async b => {
+			b.start();
+			for (let i = 0; i < ops; ++i) {
+				keep(await generatePresignedUrl("test-bucket", "path.json", 3600));
+			}
+			b.end(ops);
+		});
 	}
 	//#endregion
 	//#region s3mini
@@ -47,12 +53,13 @@ mitata.summary(async () => {
 			accessKeyId: "sample-key-id",
 			secretAccessKey: "sample-secret-key",
 		});
-		mitata
-			.bench("s3mini", async () => {
-				await s3mini.getPresignedUrl("PUT", "uploads/file.bin", 3600);
-			})
-			.gc("once")
-			.baseline(true);
+		bench("s3mini", async b => {
+			b.start();
+			for (let i = 0; i < ops; ++i) {
+				keep(await s3mini.getPresignedUrl("PUT", "uploads/file.bin", 3600));
+			}
+			b.end(ops);
+		});
 	}
 	//#endregion
 	//#region lean-s3
@@ -69,12 +76,13 @@ mitata.summary(async () => {
 			expiresIn: 3600,
 		};
 
-		mitata
-			.bench("lean-s3", () => {
-				leanS3.presign("path.json", options);
-			})
-			.gc("once")
-			.baseline(true);
+		bench("lean-s3", { tags: ["baseline"] }, b => {
+			b.start();
+			for (let i = 0; i < ops; ++i) {
+				keep(leanS3.presign("path.json", options));
+			}
+			b.end(ops);
+		});
 	}
 	//#endregion
 	//#region aws4fetch
@@ -88,11 +96,13 @@ mitata.summary(async () => {
 		const toSign = new Request(new URL("https://localhost:9000/test-bucket/path.json"));
 		const options = { method: "GET" };
 
-		mitata
-			.bench("aws4fetch", async () => {
-				await aws4FetchClient.sign(toSign, options);
-			})
-			.gc("once");
+		bench("aws4fetch", async b => {
+			b.start();
+			for (let i = 0; i < ops; ++i) {
+				keep(await aws4FetchClient.sign(toSign, options));
+			}
+			b.end(ops);
+		});
 	}
 	//#endregion
 	//#region minio
@@ -105,32 +115,15 @@ mitata.summary(async () => {
 			secretKey: "sample-secret-key",
 		});
 
-		mitata
-			.bench("minio client", async () => {
-				await client.presignedGetObject("test-bucket", "path.json");
-			})
-			.gc("once");
-	}
-	//#endregion
-	//#region bun
-	try {
-		const buns3 = new (await import("bun")).S3Client({
-			region: "auto",
-			endpoint: "https://localhost:9000",
-			accessKeyId: "sample-key-id",
-			secretAccessKey: "sample-secret-key",
-			bucket: "test-bucket",
+		bench("minio client", async b => {
+			b.start();
+			for (let i = 0; i < ops; ++i) {
+				keep(await client.presignedGetObject("test-bucket", "path.json"));
+			}
+			b.end(ops);
 		});
-
-		mitata
-			.bench("bun", () => {
-				buns3.presign("path.json");
-			})
-			.gc("once");
-	} catch {
-		// Not executed in bun
 	}
 	//#endregion
 });
 
-await mitata.run();
+await runBenchmarks();

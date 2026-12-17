@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Readable } from "node:stream";
 import { MinioContainer } from "@testcontainers/minio";
-import * as mitata from "mitata";
+import { bench, suite } from "node:bench";
 
 import {
 	S3Client as AWSS3Client,
@@ -16,6 +16,7 @@ import { type BucketStream, Client as MinioClient } from "minio";
 import { S3mini as S3miniClient } from "s3mini";
 import { S3Client as LeanS3Client } from "../dist/index.mjs";
 import { finished } from "node:stream/promises";
+import { keep, runBenchmarks } from "./harness.ts";
 
 const prefix = `${Date.now()}/`;
 const KiB = 1024;
@@ -76,7 +77,6 @@ const s3 = await createContainer([
 	"test-minio",
 	"test-s3mini",
 	"test-aws-lite",
-	"test-bun",
 ]);
 console.log("Instance started, beginning tests.");
 console.log();
@@ -157,9 +157,7 @@ const clients: ClientWrapper[] = [
 			return await res.Body?.transformToByteArray();
 		},
 		list: async (bucket, prefix) => {
-			const r = await awsS3.send(
-				new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }),
-			);
+			const r = await awsS3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }));
 			return r.KeyCount!;
 		},
 		delete: async (bucket, key) => {
@@ -256,128 +254,44 @@ const clients: ClientWrapper[] = [
 	},
 ];
 
-try {
-	const buns3 = new (await import("bun")).S3Client({
-		region: region,
-		endpoint: s3.getConnectionUrl(),
-		accessKeyId: accessKeyId,
-		secretAccessKey,
-		bucket: "test-bun",
+const payloads: [name: string, size: number, samples?: { samples: number; warmup: number }][] = [
+	["20 bytes", 20],
+	["20 KiB", 20 * KiB],
+	["1 MiB", 1 * MiB],
+	["20 MiB", 20 * MiB, { samples: 10, warmup: 2 }],
+	["100 MiB", 100 * MiB, { samples: 5, warmup: 1 }],
+];
+
+for (const [name, size, samples] of payloads) {
+	suite(`PutObject + GetObject (${name})`, () => {
+		const payload = randomBytes(size);
+		for (const c of clients) {
+			bench(c.name, { ...samples, tags: c.baseline ? ["baseline"] : [] }, async b => {
+				const key = prefix + crypto.randomUUID();
+				b.start();
+				await c.put(c.bucket, key, payload);
+				keep(await c.getBuffer(c.bucket, key));
+				b.end(1);
+			});
+		}
 	});
-	clients.push({
-		baseline: false,
-		name: "bun",
-		bucket: "test-bun",
-		put: async (_bucket, key, value) => {
-			await buns3.file(key).write(value);
-		},
-		getBuffer: async (_bucket, key) => buns3.file(key).arrayBuffer(),
-		list: async (_bucket, prefix) => {
-			const r = await buns3.list({ prefix, maxKeys: 1000 });
-			// biome-ignore lint/style/noNonNullAssertion: :shrug:
-			return r.keyCount!;
-		},
-		delete: (_bucket, key) => buns3.file(key).delete(),
-	});
-} catch {
-	// Not executed in bun
 }
 
-mitata.summary(() => {
-	mitata.barplot(() => {
-		const payload = randomBytes(20);
-		mitata.group("PutObject + GetObject (20 bytes)", () => {
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const key = prefix + crypto.randomUUID();
-						await c.put(c.bucket, key, payload);
-						await c.getBuffer(c.bucket, key);
-					})
-					.baseline(c.baseline)
-					.gc("inner");
+suite("ListObjectsV2", () => {
+	const listPrefix = `list-objects-${prefix}`;
+	for (const c of clients) {
+		bench(c.name, { tags: c.baseline ? ["baseline"] : [] }, async b => {
+			b.start();
+			const count = await c.list(c.bucket, listPrefix);
+			b.end(1);
+			if (count !== 800) {
+				throw new Error(`Client ${c.name} returned invalid value: ${count}`);
 			}
 		});
-	});
-	mitata.barplot(() => {
-		const payload = randomBytes(20 * KiB);
-		mitata.group("PutObject + GetObject (20 KiB)", () => {
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const key = prefix + crypto.randomUUID();
-						await c.put(c.bucket, key, payload);
-						await c.getBuffer(c.bucket, key);
-					})
-					.baseline(c.baseline)
-					.gc("inner");
-			}
-		});
-	});
-	mitata.barplot(() => {
-		const payload = randomBytes(1 * MiB);
-		mitata.group("PutObject + GetObject (1 MiB)", () => {
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const key = prefix + crypto.randomUUID();
-						await c.put(c.bucket, key, payload);
-						await c.getBuffer(c.bucket, key);
-					})
-					.baseline(c.baseline)
-					.gc("inner");
-			}
-		});
-	});
-	mitata.barplot(() => {
-		const payload = randomBytes(20 * MiB);
-		mitata.group("PutObject + GetObject (20 MiB)", () => {
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const key = prefix + crypto.randomUUID();
-						await c.put(c.bucket, key, payload);
-						await c.getBuffer(c.bucket, key);
-					})
-					.baseline(c.baseline)
-					.gc("inner");
-			}
-		});
-	});
-	mitata.barplot(() => {
-		const payload = randomBytes(100 * MiB);
-		mitata.group("PutObject + GetObject (100 MiB)", () => {
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const key = prefix + crypto.randomUUID();
-						await c.put(c.bucket, key, payload);
-						await c.getBuffer(c.bucket, key);
-					})
-					.baseline(c.baseline)
-					.gc("inner");
-			}
-		});
-	});
-	mitata.barplot(() => {
-		mitata.group("ListObjectsV2", () => {
-			const listPrefix = `list-objects-${prefix}`;
-			for (const c of clients) {
-				mitata
-					.bench(c.name, async () => {
-						const count = await c.list(c.bucket, listPrefix);
-						if (count !== 800) {
-							throw new Error(`Client ${c.name} returned invalid value: ${count}`);
-						}
-					})
-					.baseline(c.baseline)
-					.gc("inner");
-			}
-		});
-	});
+	}
 });
 
-await mitata.run();
+await runBenchmarks();
 
 /** needed for minio */
 async function collectBufferStream(stream: Readable): Promise<Buffer> {

@@ -57,7 +57,7 @@
     "testcontainers": "^12.2.2",
     "typedoc": "^0.28.20",
     "typescript": "^6.0.3",
-    "vite-plus": "1.10.0"
+    "vite-plus": "1.11.1"
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"

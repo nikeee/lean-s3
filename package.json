@@ -56,7 +56,7 @@
     "expect": "^30.5.2",
     "testcontainers": "^12.2.2",
     "typedoc": "^0.28.20",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "vite-plus": "1.10.0"
   },
   "overrides": {

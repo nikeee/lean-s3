@@ -18,7 +18,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@testcontainers/minio": "^12.2.3",
     "aws4fetch": "^1.0.20",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "minio": "^8.0.7",
     "s3mini": "^1.0.3"
   },
